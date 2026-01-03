@@ -1,17 +1,21 @@
+version: "3"
+
 services:
-  # --- PONDASI DATA LAKE (HDFS) --- [cite: 10]
+  # [cite_start]--- PONDASI DATA LAKE (HDFS) --- [cite: 10]
   namenode:
     image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
     container_name: namenode
     restart: always
     ports:
-      - "9870:9870" 
-      - "9000:9000"
+      - "9870:9870" # Web UI
+      - "8020:8020" # RPC Port (Sesuai kode Python kamu)
     volumes:
       - hadoop_namenode:/hadoop/dfs/name
     environment:
       - CLUSTER_NAME=test
+      # Memaksa Namenode jalan di port 8020 agar cocok dengan kodemu
       - CORE_CONF_fs_defaultFS=hdfs://namenode:8020
+      - HDFS_CONF_dfs_namenode_rpc_address=namenode:8020
     networks:
       - bigdata-network
 
@@ -27,14 +31,16 @@ services:
     networks:
       - bigdata-network
 
-  # --- ENGINE PEMROSESAN (APACHE SPARK - WAJIB) --- [cite: 111]
+  # [cite_start]--- ENGINE PEMROSESAN (APACHE SPARK) ---
   spark-master:
     image: bde2020/spark-master:3.0.1-hadoop3.2
     container_name: spark-master
     restart: always
     ports:
-      - "8080:8080" 
-      - "7077:7077"
+      - "8080:8080" # Web UI Spark
+      - "7077:7077" # Master Port
+    environment:
+      - INIT_DAEMON_STEP=setup_spark
     networks:
       - bigdata-network
 
@@ -44,33 +50,36 @@ services:
     restart: always
     depends_on:
       - spark-master
-    environment:
-      - "SPARK_MASTER=spark://spark-master:7077"
     ports:
       - "8081:8081"
+    environment:
+      - "SPARK_MASTER=spark://spark-master:7077"
     networks:
       - bigdata-network
 
   # --- SIMULASI VELOCITY (KAFKA & ZOOKEEPER) --- 
   zookeeper:
-    image: confluentinc/cp-zookeeper:7.3.0 # Image lebih stabil
+    image: confluentinc/cp-zookeeper:7.4.0
     container_name: zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
     networks:
       - bigdata-network
 
   kafka:
-    image: confluentinc/cp-kafka:7.3.0 # Image standar industri
+    image: confluentinc/cp-kafka:7.4.0
     container_name: kafka
     depends_on:
       - zookeeper
     ports:
-      - "9092:9092"
+      - "9092:9092" # Port untuk Laptop (Producer.py)
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # Listener Internal (untuk Spark Docker) & Eksternal (untuk Laptop/VSCode)
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
@@ -78,16 +87,20 @@ services:
     networks:
       - bigdata-network
 
-  # --- INTERFACE UNTUK CODING (JUPYTER PYSPARK) ---
-  jupyter-pyspark:
+  # --- INTERFACE (JUPYTER PYSPARK) ---
+  jupyter:
     image: jupyter/pyspark-notebook:latest
     container_name: jupyter-pyspark
+    user: root # Supaya bisa pip install dan tidak permission denied
     ports:
       - "8888:8888"
+      - "4040:4040" # Spark UI Job
     volumes:
       - ./work:/home/jovyan/work
       - ./datasets:/home/jovyan/datasets
-    command: start-notebook.sh --NotebookApp.token='http://127.0.0.1:8888/lab?token=93ee38f45fc04bbdf7db13b02adf230b4d7a576b091f753b'
+    environment:
+      - JUPYTER_TOKEN=bigdata # Password simpel
+      - SPARK_MASTER=spark://spark-master:7077
     networks:
       - bigdata-network
 
